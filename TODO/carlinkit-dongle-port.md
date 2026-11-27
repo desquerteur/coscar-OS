@@ -2,6 +2,7 @@
 
 **Status:** deferred — large new subsystem, no work started. Hardware ($60 dongle) required to develop and test.
 **Last updated:** 2026-05-24
+**Hardware update (2026-11-27):** dongle choice, supported firmware variants and the LIVI Link provisioning flow are in [`docs/CARPLAY_HARDWARE.md`](../docs/CARPLAY_HARDWARE.md).
 
 ## Why this is parked here
 
