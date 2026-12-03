@@ -1,7 +1,7 @@
 # CarPlay Hardware: Carlinkit CPC200-CCPA as a LIVI Link
 
 **Status:** hardware chosen, being purchased. No coscar-OS code yet.
-**Last updated:** 2026-11-27
+**Last updated:** 2026-12-03
 **Related:** [`TODO/carlinkit-dongle-port.md`](../TODO/carlinkit-dongle-port.md)
 
 ## Why a dongle at all
@@ -82,10 +82,9 @@ Flashing is at your own risk (see LIVI's notes); keep the backup.
   repository or attach it to releases.
 - coscar-OS does not redistribute LIVI Link firmware; every user provisions
   their own dongle with LIVI's tool.
-- Integration work targets LIVI's public documentation and source. We do not
+- Integration work targets LIVI's public documentation. We do not
   reverse-engineer the dongle ourselves.
-- LIVI is GPL-3.0. Porting or linking its code into coscar-OS needs a licence
-  check against coscar-OS's licence first. Note that
-  `TODO/carlinkit-dongle-port.md` still describes LIVI as MIT-licensed and
-  targets the older Autokit USB protocol; it predates the LIVI Link approach.
+- LIVI is GPL-3.0 and coscar-OS stays MIT, so LIVI runs as a separate
+  program; no LIVI code is ported, copied or linked. The integration plan is
+  in `TODO/carlinkit-dongle-port.md`.
 - Never describe coscar-OS CarPlay as Apple-certified.

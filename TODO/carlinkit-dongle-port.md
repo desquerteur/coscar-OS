@@ -1,80 +1,79 @@
-# Carlinkit Dongle Port (CarPlay + wireless Android Auto)
+# CarPlay + wireless Android Auto via LIVI (separate program)
 
-**Status:** deferred — large new subsystem, no work started. Hardware ($60 dongle) required to develop and test.
-**Last updated:** 2026-05-24
-**Hardware update (2026-11-27):** dongle choice, supported firmware variants and the LIVI Link provisioning flow are in [`docs/CARPLAY_HARDWARE.md`](../docs/CARPLAY_HARDWARE.md).
+**Status:** deferred. Hardware is chosen and being bought (see [`docs/CARPLAY_HARDWARE.md`](../docs/CARPLAY_HARDWARE.md)). No coscar-OS code yet.
+**Last updated:** 2026-12-03 (replaces the 2026-05-24 plan to port LIVI's dongle driver into C++)
 
 ## Why this is parked here
 
-coscar-OS has no CarPlay support and its Android Auto path (`src/managers/androidautomanager.{h,cpp}`) launches Google's Desktop Head Unit subprocess and screen-scrapes its window with `QScreen::grabWindow()`. That:
+coscar-OS has no CarPlay support. Its Android Auto path (`src/managers/androidautomanager.{h,cpp}`) launches Google's Desktop Head Unit subprocess and screen-scrapes its window with `QScreen::grabWindow()`. That:
 
-- only works on desktop (DHU is x86_64 + needs Android SDK installed),
-- is fragile (window focus, multi-monitor, DPI scaling all break it),
+- only works on desktop (DHU is x86_64 and needs the Android SDK installed),
+- is fragile (window focus, multi-monitor and DPI scaling all break it),
 - has never worked on the Raspberry Pi in the Jeep,
-- can't do CarPlay at all (no Apple-sanctioned SDK exists for non-automotive Linux).
+- can't do CarPlay at all (CarPlay needs an Apple MFi authentication chip, which cannot be emulated).
 
-The **Carlinkit CPC200-CCPA** (wireless + wired) and **CCPW** (wired only) USB dongles solve both problems simultaneously. The dongle holds Apple's MFi certification and Google's AA certification on its own silicon — the phone's contract is with the dongle, not with OCTAVE. From the host app's perspective it's just a libusb device exposing an H.264 video stream, PCM audio, and a touch-input return channel over a documented (reverse-engineered) protocol.
+## What changed since the old plan
 
-The reference implementation we'd port from is **LIVI** (`f-io/LIVI`, MIT licensed), specifically:
+The 2026-05-24 version of this file planned to port LIVI's TypeScript Carlinkit/Autokit USB driver (`dongleDriver.ts` and friends) into a C++ `carlinkitManager`. That plan is dropped, for two reasons:
 
-- `src/main/services/projection/driver/dongle/dongleDriver.ts` — 775 lines, the full protocol state machine
-- `src/main/services/projection/messages/{common,readable,sendable}.ts` — message framing (`MessageHeader` + typed payloads)
-- `src/main/services/usb/{constants,helpers,USBService,USBWorker}.ts` — USB device matching + worker thread
-- `src/main/services/projection/services/ProjectionAudio.ts` — audio output handling
-- LIVI's prior art chain (cited in `CREDITS.md`): **node-carplay** (Rhys Morgan), **ludwig-v/wireless-carplay-dongle-reverse-engineering** (Ludwig), **lvalen91/CPC200-CCPA-Firmware-Dump** (Tachi91), **aasdk** (f1xpl for the AA protocol)
+1. **License.** LIVI ([`f-io/LIVI`](https://github.com/f-io/LIVI)) is **GPL-3.0**, not MIT as this file used to say. Porting or translating its code into coscar-OS would make the result a derivative work under GPL-3.0. **coscar-OS stays MIT** until Noriel decides otherwise, so no LIVI code is copied, translated or linked into this repository.
+2. **LIVI itself changed.** Current LIVI is a Rust + Slint head unit that implements CarPlay and Android Auto natively. It no longer drives the Carlinkit Autokit USB protocol. A Carlinkit CPC200-CCPA is reflashed into a **LIVI Link** network accessory that provides MFi authentication, a Wi-Fi access point and Bluetooth. Android Auto (wired and wireless) works with no dongle at all.
 
-A local copy is at `~/Downloads/LIVI-main/` — keep a snapshot before deleting it.
+## Plan: LIVI as a separate program
 
-## Scope
+coscar-OS and LIVI run side by side as two independent programs on the Pi. coscar-OS stays the dashboard and launcher; LIVI owns phone projection. They talk only through documented, process-level interfaces, so each keeps its own license (MIT and GPL-3.0).
 
-A new C++ manager `src/managers/carlinkitmanager.{h,cpp}` exposed to QML as `carlinkitManager`. **C++ only** — this is mobile-eligible (Android sideload could use it once Android USB host mode + permissions are wired) and there is no Python peer for USB protocol code. Document the parity exemption in the commit per `CLAUDE.md`.
+### Scope
 
-Replaces `androidautomanager` for the wireless case but **keep DHU as a fallback** behind a setting (`useDHUForAndroidAuto`) until the dongle path proves stable in the Jeep.
+- A small C++ manager `src/managers/projectionmanager.{h,cpp}` (QML name `projectionManager`) that starts, stops and watches the LIVI process (`QProcess`) and brings its window to the front or hides it. This replaces the DHU screen-scraping path, not with a port but with a hand-off to another program.
+- A Python peer `backend/projection_manager.py` with the same API, since process management is plain desktop functionality and falls under the parity rule in `CLAUDE.md`.
+- Settings: path to the LIVI binary, autostart on/off, which coscar-OS button opens projection. Same keys in both backends.
+- Optional: push coscar-OS OBD data into LIVI's documented telemetry endpoint (`POST http://<host>:4000/telemetry`, JSON such as `{"gear":"R"}`), so LIVI's own cluster/dashboard can show it. This is a network API, not linking.
 
 ### Public API the QML expects
 
-Modeled on the existing `AndroidAutoManager` so `MediaRoom.qml` / future `CarPlay.qml` can reuse the image-provider pattern:
-
 ```cpp
-Q_PROPERTY(bool dongleConnected READ ...)
-Q_PROPERTY(QString phoneMode READ ...)          // "carplay" | "androidauto" | "none"
-Q_PROPERTY(QString phoneName READ ...)          // last-paired BT name from BoxInfo
-Q_INVOKABLE void startProjection();
-Q_INVOKABLE void stopProjection();
-Q_INVOKABLE void sendTouch(qreal x, qreal y, int action);  // down/move/up
-Q_INVOKABLE void sendKey(int command);                     // siri, home, prev/next, etc.
+Q_PROPERTY(bool liviAvailable READ ...)     // binary found and executable
+Q_PROPERTY(bool liviRunning READ ...)
+Q_PROPERTY(QString state READ ...)          // "stopped" | "starting" | "running" | "crashed"
+Q_INVOKABLE void startLivi();
+Q_INVOKABLE void stopLivi();
+Q_INVOKABLE void showProjection();          // raise LIVI's window
+Q_INVOKABLE void returnToDashboard();       // raise coscar-OS again
 signals:
-    void dongleStateChanged();
-    void frameReady(int counter);                          // QML rebinds image://carplayframe/{counter}
+    void stateChanged();
 ```
-
-Image provider name: `carplayframe` (mirrors existing `dhuframe` / `scrcpyframe`).
 
 ## Prerequisites
 
-1. **Hardware** — buy a Carlinkit CPC200-CCPA. Don't start work without one; the dongle protocol can't be unit-tested without a real device + paired phone.
-2. **libusb dependency** — add `libusb-1.0` to `CMakeLists.txt` (`pkg_check_modules(LIBUSB libusb-1.0)`). Already a transitive dep on most Linux distros; needs vcpkg or homebrew formula on Windows/macOS.
-3. **H.264 decode path** — confirm QtMultimedia's `QVideoSink` can accept raw Annex-B H.264 NAL units, OR fall back to bundling `libavcodec` (FFmpeg, LGPL — same license posture as Qt itself, no licensing complication). LIVI uses GStreamer for this; for coscar-OS FFmpeg is more portable.
-4. **udev rule for Linux** — the dongle needs a `/etc/udev/rules.d/99-carlinkit.rules` granting non-root access. LIVI prompts to install it on first launch via pkexec — port that UX into a new `frontend/settings/CarPlaySettingsPage.qml`. Cross-references the same pattern needed for [[esp32-volume]] hardware on Linux.
-5. **Read the Ludwig reverse-engineering writeup first** — `github.com/ludwig-v/wireless-carplay-dongle-reverse-engineering` documents the exact message types and ordering that `dongleDriver.ts` implements. Saves a week of guessing.
+1. **Hardware.** Carlinkit CPC200-CCPA, reflashed as a LIVI Link with `livi-link-provision`. Details, supported firmware variants and the return-if-unsupported rule are in [`docs/CARPLAY_HARDWARE.md`](../docs/CARPLAY_HARDWARE.md). Android Auto can be tested before the dongle arrives.
+2. **LIVI installed on the Pi** from its own releases, following LIVI's install docs. coscar-OS does not vendor or rebuild it.
+3. **Window switching on the Pi.** Confirm how two full-screen apps hand over on the Pi's compositor (labwc/Wayland on current Raspberry Pi OS): raise/lower, or stop/start LIVI. Pick whichever gets back to the dashboard in under a second.
 
 ## Order of operations
 
-1. **Spike (1 day)** — write a throwaway C++ binary that opens the dongle by VID `0x1314` / PID `0x1520` or `0x1521`, sends the open message, and dumps incoming frames to stdout. Prove libusb + framing work before building a manager around them.
-2. **Port the message protocol** — `src/managers/carlinkit/messages.{h,cpp}` mirroring LIVI's `common.ts` + `readable.ts` + `sendable.ts`. Pure data classes, no I/O. Unit-testable.
-3. **Port the driver state machine** — `src/managers/carlinkit/driver.{h,cpp}` mirroring `dongleDriver.ts`. Heartbeat timer, error counting, mode switching (CarPlay ↔ Android Auto), BoxInfo parsing. Runs on a worker `QThread` — do NOT block the GUI thread on USB I/O.
-4. **H.264 decode + audio routing** — feed the video NAL units into a `QVideoSink` (or FFmpeg → `QImage` frames if QtMultimedia rejects raw H.264), route audio through the existing `VolumeController` so the global volume curve applies (per `CLAUDE.md`, never call manager `setVolume` directly).
-5. **QML surface** — `frontend/CarPlay.qml` showing the video, top-bar status (phone mode + connection), and a touch overlay that calls `carplayManager.sendTouch(...)` with normalized coordinates. New `frontend/settings/CarPlaySettingsPage.qml` for resolution / FPS / mic type config + udev rule install button.
-6. **Replace AA path** — once CarPlay is solid, plumb the same dongle into the Android Auto code path. Keep `androidautomanager` reachable behind a settings toggle (`mediaSettings.useDHUForAndroidAuto`) for ~1 release as a rollback.
-7. **Wiki updates** — new `wiki/carplay-manager.html`, update `wiki/hardware-managers.html`, `wiki/hardware-setup.html`, `wiki/signals-slots-reference.html`, rebuild search index per `CLAUDE.md`.
+1. **Spike (half a day).** Install LIVI on the Pi, connect an Android phone (wired, then wireless), confirm projection works with no dongle.
+2. **Provision the dongle** once it arrives, then test CarPlay with an iPhone.
+3. **`projectionManager` in C++ and Python**, plus a "Phone" tile in the dashboard that calls `showProjection()`.
+4. **Return path.** A way back from LIVI to coscar-OS (key binding, hardware button or LIVI-side shortcut). Test in the Jeep with gloves on.
+5. **Retire the DHU path.** Keep `androidautomanager` behind a setting (`mediaSettings.useDHUForAndroidAuto`) for about one release as a rollback, then remove it.
+6. **Optional telemetry bridge** (OBD to LIVI's telemetry endpoint).
+7. **Wiki updates.** New `wiki/projection-manager.html`; update `wiki/hardware-managers.html`, `wiki/hardware-setup.html` and `wiki/signals-slots-reference.html`; rebuild the search index per `CLAUDE.md`.
+
+## Rules (license and clean-room)
+
+- No LIVI source, no translated LIVI code and no LIVI binaries in this repository. Link to LIVI's releases instead.
+- No Carlinkit firmware, no dongle backups and no flash dumps in this repository or in releases. Each user provisions their own dongle.
+- Integration stays at the process and documented-API level (process start/stop, window raise, the telemetry HTTP endpoint).
+- If a coscar-OS OS image ever ships LIVI preinstalled, that image must meet GPL-3.0 for LIVI (source offer, license text). Settle that before publishing such an image.
+- Never claim Apple or Google certification. MFi authentication comes from the dongle's own chip; nothing is bypassed.
 
 ## Things to watch out for
 
-- **MFi compliance noise** — this is the question that always comes up. The dongle holds the MFi cert; coscar-OS talks to the dongle, not to the phone. Same legal posture as every other open-source CarPlay head-unit project on the planet. Add the same disclaimer LIVI uses (see their README) to coscar-OS's README and the in-app About page.
-- **Android sideload (`TODO/android-cpp-port.md`)** — Android USB host mode + `UsbManager` permission flow is its own subproject. Get desktop working first; tackle Android USB after [[android-cpp-port]] Phase 4 ships.
-- **Don't add a Python peer.** USB protocol code has no place in the `backend/` Python tree — note the parity exemption in the commit message per `CLAUDE.md`.
-- **Heartbeat cadence matters.** The dongle drops the connection if heartbeats stall >2s. LIVI's `MAX_ERROR_COUNT = 5` and the `_heartbeatInterval` pattern are load-bearing — port them verbatim.
+- **Two apps, one screen.** Audio focus, volume keys and the brightness setting must not fight between coscar-OS and LIVI. Decide which program owns each.
+- **Android sideload (`TODO/android-cpp-port.md`).** This plan is Linux/Pi only. Projection on the Android build is a separate question.
+- **LIVI is moving fast.** Pin the tested LIVI version in `docs/CARPLAY_HARDWARE.md` and re-test on upgrades.
 
 ## Delete this file when
 
-CarPlay is working in the Jeep on the Raspberry Pi for at least two weeks without manual intervention, the DHU fallback toggle has been removed, and the wiki pages above exist.
+CarPlay and Android Auto work in the Jeep on the Raspberry Pi through LIVI for at least two weeks without manual intervention, the DHU fallback toggle has been removed, and the wiki pages above exist.
