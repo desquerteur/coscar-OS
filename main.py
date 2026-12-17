@@ -15,8 +15,15 @@ parser.add_argument('--kiosk', action='store_true', help='Start fullscreen and a
 args, _ = parser.parse_known_args()
 
 # Initialize logging FIRST (before other imports that might log)
-from backend.logging_config import setup_logging, get_logger
+from backend.logging_config import (
+    get_logger,
+    install_crash_handlers,
+    install_qt_message_handler,
+    setup_logging,
+)
 setup_logging(debug=args.debug)
+install_crash_handlers()
+install_qt_message_handler()
 logger = get_logger(__name__)
 
 # Check system type

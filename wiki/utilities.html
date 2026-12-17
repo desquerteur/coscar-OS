@@ -97,6 +97,8 @@ setup_logging(debug=<span class="kw">True</span>)   <span class="cmt"># Debug mo
             <tr><td><code>octave.log</code></td><td>INFO+</td><td>5 MB</td><td>3</td><td>~20 MB</td></tr>
             <tr><td><code>octave-error.log</code></td><td>ERROR+</td><td>2 MB</td><td>5</td><td>~12 MB</td></tr>
             <tr><td><code>octave-debug.log</code></td><td>DEBUG+</td><td>10 MB</td><td>2</td><td>~30 MB</td></tr>
+            <tr><td><code>octave-cpp.log</code></td><td>All (C++ backend, incl. QML <code>console.*</code>)</td><td>5 MB</td><td>3</td><td>~20 MB</td></tr>
+            <tr><td><code>octave-crash.log</code></td><td>Native crashes, both backends</td><td>1 MB</td><td>1</td><td>~2 MB</td></tr>
           </tbody>
         </table>
         <p>Total max disk usage: ~62 MB with debug, ~32 MB without. Designed for embedded/vehicle use where disk space is limited.</p>
@@ -107,6 +109,12 @@ HH:MM:SS | LEVEL   | module_name               | message
 
 <span class="cmt"># File (detailed):</span>
 YYYY-MM-DD HH:MM:SS | LEVEL   | name | file.py:line | func() | message</code></pre>
+
+        <h3><code>install_crash_handlers()</code></h3>
+        <p>Called right after <code>setup_logging()</code>. Logs uncaught exceptions from any thread and writes native crashes to <code>octave-crash.log</code>.</p>
+
+        <h3><code>install_qt_message_handler()</code></h3>
+        <p>Sends Qt warnings and QML <code>console.*</code> output to the log files under <code>octave.qt.*</code>.</p>
 
         <h3><code>get_logger(name)</code></h3>
         <p>Gets a hierarchical logger for a module. Converts Python module paths to clean <code>octave.*</code> names.</p>

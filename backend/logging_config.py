@@ -6,20 +6,30 @@ Usage:
 
     # In main.py (once at startup):
     setup_logging(debug=False)
+    install_crash_handlers()
+    install_qt_message_handler()
 
     # In any module:
     logger = get_logger(__name__)
     logger.info("Application started")
 """
 
+import faulthandler
 import logging
 import logging.handlers
 import os
 import sys
+import threading
+from datetime import datetime
 
 # Module-level logger cache
 _loggers = {}
 _initialized = False
+
+# faulthandler writes to this file's descriptor, so it must stay open
+_crash_file = None
+
+CRASH_LOG_MAX_BYTES = 1024 * 1024
 
 
 def _get_log_dir():
@@ -134,6 +144,75 @@ def setup_logging(debug: bool = False, console: bool = True, file: bool = True):
 
     _initialized = True
     root_logger.info(f"Logging initialized (debug={debug}, log_dir={_get_log_dir()})")
+
+
+def install_crash_handlers():
+    """
+    Record whatever ends the process. Call once, right after setup_logging().
+
+    - Uncaught exceptions, on any thread, go to the normal and the error log.
+    - Native crashes (segfault, abort) go to octave-crash.log, which the C++
+      backend uses as well (src/util/crashhandler.cpp).
+    """
+    global _crash_file
+    if _crash_file is not None:
+        return
+
+    crash_logger = get_logger('crash')
+
+    def log_exception(exc_type, exc_value, exc_traceback):
+        if issubclass(exc_type, Exception):
+            crash_logger.critical("Uncaught exception",
+                                  exc_info=(exc_type, exc_value, exc_traceback))
+        sys.__excepthook__(exc_type, exc_value, exc_traceback)
+
+    def log_thread_exception(hook_args):
+        if issubclass(hook_args.exc_type, Exception):
+            thread_name = hook_args.thread.name if hook_args.thread else "unknown"
+            crash_logger.critical(
+                f"Uncaught exception in thread {thread_name}",
+                exc_info=(hook_args.exc_type, hook_args.exc_value, hook_args.exc_traceback))
+        threading.__excepthook__(hook_args)
+
+    sys.excepthook = log_exception
+    threading.excepthook = log_thread_exception
+
+    path = os.path.join(_get_log_dir(), 'octave-crash.log')
+    try:
+        if os.path.exists(path) and os.path.getsize(path) > CRASH_LOG_MAX_BYTES:
+            os.replace(path, path + '.1')
+    except OSError as e:
+        crash_logger.warning(f"Could not rotate {path}: {e}")
+
+    # faulthandler prints no date, so each session marks its own start
+    _crash_file = open(path, 'a', encoding='utf-8')
+    _crash_file.write(f"--- Python session started {datetime.now():%Y-%m-%d %H:%M:%S} ---\n")
+    _crash_file.flush()
+    faulthandler.enable(file=_crash_file)
+
+
+def install_qt_message_handler():
+    """Send Qt warnings and QML console.* output to the log files as well."""
+    from PySide6.QtCore import QtMsgType, qInstallMessageHandler
+
+    levels = {
+        QtMsgType.QtDebugMsg: logging.DEBUG,
+        QtMsgType.QtInfoMsg: logging.INFO,
+        QtMsgType.QtWarningMsg: logging.WARNING,
+        QtMsgType.QtCriticalMsg: logging.ERROR,
+        QtMsgType.QtFatalMsg: logging.CRITICAL,
+    }
+
+    def handle(msg_type, context, message):
+        category = context.category or 'default'
+        level = levels.get(msg_type, logging.INFO)
+        # console.log() is a debug message to Qt; keep it visible without --debug
+        if category in ('qml', 'js'):
+            level = max(level, logging.INFO)
+        where = f" ({context.file}:{context.line})" if context.file else ""
+        get_logger(f'qt.{category}').log(level, f"{message}{where}")
+
+    qInstallMessageHandler(handle)
 
 
 def get_logger(name: str) -> logging.Logger:

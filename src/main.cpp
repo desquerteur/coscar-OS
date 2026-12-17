@@ -16,6 +16,8 @@
 #include "platform/androidmediabridge.h"
 #endif
 
+#include "util/logger.h"
+
 // Phase 1 managers
 #include "managers/settingsmanager.h"
 #include "managers/clock.h"
@@ -50,6 +52,9 @@
 
 int main(int argc, char *argv[])
 {
+    // First, so that problems while Qt starts up are recorded as well
+    Logger::install(SettingsManager::getAppDataDir() + QStringLiteral("/logs"));
+
     QGuiApplication app(argc, argv);
     app.setOrganizationName("coscar-OS");
     app.setApplicationName("coscar-OS");

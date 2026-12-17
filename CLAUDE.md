@@ -188,6 +188,8 @@ Rotating log files in `logs/` subdirectory of the config path:
 - `octave.log` — General (5 MB, 3 backups)
 - `octave-error.log` — Errors only (2 MB, 5 backups)
 - `octave-debug.log` — Debug mode only via `--debug` flag
+- `octave-cpp.log` — Everything from the C++ backend, including QML `console.*` (5 MB, 3 backups; `src/util/logger.cpp`)
+- `octave-crash.log` — Stack traces of native crashes, both backends (`src/util/crashhandler.cpp`, `faulthandler`)
 
 ### Build & CI
 

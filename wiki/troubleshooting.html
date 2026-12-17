@@ -267,8 +267,18 @@ i2cdetect -y 2
             <tr><td><code>octave.log</code></td><td>INFO+</td><td>5 MB</td><td>3</td><td>~20 MB</td></tr>
             <tr><td><code>octave-error.log</code></td><td>ERROR+</td><td>2 MB</td><td>5</td><td>~12 MB</td></tr>
             <tr><td><code>octave-debug.log</code></td><td>DEBUG+</td><td>10 MB</td><td>2</td><td>~30 MB</td></tr>
+            <tr><td><code>octave-cpp.log</code></td><td>All (C++ backend, incl. QML <code>console.*</code>)</td><td>5 MB</td><td>3</td><td>~20 MB</td></tr>
+            <tr><td><code>octave-crash.log</code></td><td>Native crashes, both backends</td><td>1 MB</td><td>1</td><td>~2 MB</td></tr>
           </tbody>
         </table>
+
+        <p>
+          The first three files come from the Python backend. The C++ app writes <code>octave-cpp.log</code>
+          (<code>src/util/logger.cpp</code>). If either one crashes natively, the stack trace is appended to
+          <code>octave-crash.log</code>; uncaught Python exceptions go to <code>octave-error.log</code>.
+          Resolve a C++ frame such as <code>octave(+0x8ccf2)</code> with
+          <code>addr2line -Cfe octave 0x8ccf2</code> and the binary of the version named in the report.
+        </p>
 
         <h3>Log Format</h3>
         <pre><code><span class="cmt"># Console format:</span>

@@ -1,7 +1,7 @@
 # Observability overhaul — make coscar-OS post-mortem-debuggable
 
-**Status:** deferred — high priority. Ready to start. Not yet scheduled.
-**Last updated:** 2026-05-07
+**Status:** in progress — Chunks 1 and 2 done, Chunks 3–6 open.
+**Last updated:** 2026-12-17
 
 ## Why this exists
 
@@ -15,11 +15,7 @@ This is not a feature ask. This is so that real-world failures stop being unreco
 |---|---|---|
 | Python rotating logs (`backend/logging_config.py`) | ✓ working | 5 MB × 4 main, 2 MB × 6 error, 10 MB × 3 debug. Used by 9 of 10 backend managers. |
 | Python `elm327_protocol.py` | ✗ **0 logger calls** | Exception handlers at lines 226, 254, 294 swallow errors silently. The layer where mysterious OBD drops actually happen is dark. |
-| C++ message handler in `src/main.cpp` | ✗ **not installed** | No `qInstallMessageHandler()`. Every `qDebug()` / `qCDebug()` (57 in `obdmanager.cpp` alone) goes to stderr and dies on app exit. |
 | C++ logging categories | ⚠ declared but unused | 16 managers declare `Q_LOGGING_CATEGORY` then never call `qCDebug()` on it (`audioanalyzer.cpp`, `networkmanager.cpp`, `spotifymanager.cpp`, etc.). |
-| C++ file rotation | ✗ none | No `QFile` rotator, no third-party logger. |
-| Crash handlers (both langs) | ✗ none | No `sys.excepthook`, no `threading.excepthook`, no `qInstallMessageHandler` for `qFatal`, no `signal(SIGSEGV)`, no `faulthandler`, no breakpad/crashpad. Segfaults leave no trace. |
-| QML console output | ✗ stderr only | 108 `console.log/warn/error` calls across `frontend/` go to stderr/logcat — never reach disk. |
 | Android log retrieval | ✗ broken | Logs land in `/data/data/.../files/...` private app storage. No in-app viewer, no "Share Logs" button, no `FileProvider`. Recovery requires laptop + `adb pull`. |
 | Java `OctaveOBDBridge.java` BLE state | ⚠ logcat-only | Lines 256–258 / 262–282 use `Log.i(TAG, ...)` — never reach coscar-OS's own log files. |
 | Watchdog for hung event loop | ✗ none | If Qt event loop locks for 5 seconds mid-drive, no record exists. |
@@ -28,39 +24,9 @@ This is not a feature ask. This is so that real-world failures stop being unreco
 
 Six chunks, sequenced so each one delivers value standalone. Stop after any of them and the codebase is still in a better state.
 
-### Chunk 1 — C++ message handler + rotating file logger (highest leverage)
+### Chunks 1 and 2 — done (2026-12-17)
 
-**Goal:** every `qDebug`, `qCDebug`, `qWarning`, `qCritical`, `qFatal`, and QML `console.*` call ends up in a rotating file on disk in the same directory the Python build uses.
-
-**Touch:**
-- `src/main.cpp` — install `qInstallMessageHandler` BEFORE `QGuiApplication` is constructed. Handler writes to a shared `Logger` singleton.
-- New `src/util/logger.{h,cpp}` — owns the rotating file (size + count match Python: 5 MB × 4). Thread-safe via `QMutex`. Knows the OS-specific log dir from `SettingsManager::getAppDataDir() + "/logs/"`.
-- Set `QT_LOGGING_RULES` env or `QLoggingCategory::setFilterRules()` so that the categories already declared in `src/managers/*.cpp` actually emit.
-- Format: `[YYYY-MM-DD HH:MM:SS.zzz] [LEVEL] [category] message (file:line)` to match Python format.
-
-**Done when:**
-- A debug-build run produces `~/.config/coscar-OS/logs/octave-cpp.log` populated with messages from at least 3 different managers.
-- Killing the app with `kill -9` and reopening still leaves the prior log intact.
-- Rotation triggers at 5 MB (verify by writing junk in a loop).
-
-**Effort:** ~3 hours. No external deps.
-
-### Chunk 2 — Crash handlers (both backends)
-
-**Goal:** an unhandled exception or signal logs a stack trace before death.
-
-**Python** (`main.py`):
-- `sys.excepthook` writes traceback to error log and re-raises.
-- `threading.excepthook` (Python 3.8+) catches dead worker threads (BerryIMU, gesture, BT, OBD).
-- `faulthandler.enable(file=open(error_log_path, 'a'))` for native segfaults.
-
-**C++:**
-- `qInstallMessageHandler` already catches `qFatal`/assertions (Chunk 1).
-- For SIGSEGV/SIGABRT: either bundle [Google Breakpad/Crashpad](https://chromium.googlesource.com/breakpad/breakpad/) or, simpler first pass, `signal(SIGSEGV, handler)` writing `backtrace_symbols()` output to the log on Linux/Android. Windows uses `SetUnhandledExceptionFilter` + `CaptureStackBackTrace`.
-
-**Done when:** intentionally raising `SIGSEGV` (`kill -SEGV $(pgrep octave)`) leaves a stack trace in the error log on both Linux and Android.
-
-**Effort:** ~4 hours for the simple `signal()` approach; ~1 day for breakpad integration with proper symbol upload.
+The C++ logger (`src/util/logger.{h,cpp}` → `octave-cpp.log`) and the crash handlers in both backends (`src/util/crashhandler.{h,cpp}`, `install_crash_handlers()` in `backend/logging_config.py` → `octave-crash.log`) are in. Checked on Linux, the crash handler also on Windows. The Android and macOS code paths have not been run yet.
 
 ### Chunk 3 — Instrument `elm327_protocol` on both sides
 
@@ -116,14 +82,10 @@ Six chunks, sequenced so each one delivers value standalone. Stop after any of t
 
 ## Order of operations
 
-1. **Chunk 1** (C++ logger) first — everything else depends on having a place for C++ logs to land.
-2. **Chunk 2** (crash handlers) immediately after — pairs naturally with Chunk 1 since the C++ side reuses the Chunk 1 file.
-3. **Chunk 4** (Android share) next — the user gains the ability to actually retrieve logs from the Jeep, which makes everything afterward verifiable in the field.
-4. **Chunk 3** (ELM327 instrumentation) — small, isolated, can be done any time after Chunk 1.
-5. **Chunk 5** (Java BLE forwarding) — depends on Chunk 1.
-6. **Chunk 6** (watchdog) — last, optional.
-
-Total estimated effort: **2–3 focused days** for Chunks 1–5.
+1. **Chunk 4** (Android share) next — the user gains the ability to actually retrieve logs from the Jeep, which makes everything afterward verifiable in the field.
+2. **Chunk 3** (ELM327 instrumentation) — small, isolated, can be done any time.
+3. **Chunk 5** (Java BLE forwarding).
+4. **Chunk 6** (watchdog) — last, optional.
 
 ## Prerequisites and blockers
 

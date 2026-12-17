@@ -38,6 +38,10 @@ option(OCTAVE_ENABLE_DOWNLOADS "Enable music download feature (disable for app s
 # ---- Executable ----
 qt_add_executable(octave
     src/main.cpp
+    src/util/crashhandler.h
+    src/util/crashhandler.cpp
+    src/util/logger.h
+    src/util/logger.cpp
     src/managers/settingsmanager.h
     src/managers/settingsmanager.cpp
     src/managers/clock.h
@@ -83,6 +87,7 @@ qt_add_executable(octave
 )
 
 target_compile_definitions(octave PRIVATE
+    OCTAVE_VERSION="${PROJECT_VERSION}"
     $<$<BOOL:${OCTAVE_ENABLE_DOWNLOADS}>:OCTAVE_ENABLE_DOWNLOADS>
     # Activate existing #ifndef Q_OS_MOBILE guards on Android (and iOS later).
     # Without this define the guards are no-ops and desktop-only code compiles on mobile.
@@ -108,6 +113,11 @@ elseif(WIN32)
     target_link_libraries(octave PRIVATE TagLib::tag)
 else()
     target_link_libraries(octave PRIVATE PkgConfig::TAGLIB)
+endif()
+
+# Function names in crash reports (src/util/crashhandler.cpp)
+if(UNIX AND NOT APPLE AND NOT ANDROID)
+    set_target_properties(octave PROPERTIES ENABLE_EXPORTS ON)
 endif()
 
 # ---- Shader resources ----
