@@ -383,7 +383,7 @@ self._interpolation_timer.timeout.connect(self._interpolate_position)</code></pr
           </thead>
           <tbody>
             <tr><td><code>get_playlists()</code></td><td>Returns cached playlist list</td></tr>
-            <tr><td><code>get_playlist_tracks(playlist_id)</code></td><td>Fetches up to 100 tracks from a playlist. Returns list of track dicts with id, name, uri, artist, album, duration_ms, image.</td></tr>
+            <tr><td><code>get_playlist_tracks(playlist_id)</code></td><td>Fetches up to 100 tracks from a playlist via <code>GET /playlists/{id}/items</code> (the old <code>/tracks</code> endpoint was removed by Spotify in February 2026). Returns list of track dicts with id, name, uri, artist, album, duration_ms, image.</td></tr>
             <tr><td><code>select_spotify_playlist(playlist_id)</code></td><td>Loads tracks, sets current playlist, emits <code>spotifyTracksChanged</code> and <code>currentSpotifyPlaylistChanged</code></td></tr>
           </tbody>
         </table>

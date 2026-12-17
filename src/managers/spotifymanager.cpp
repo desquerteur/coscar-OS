@@ -878,12 +878,17 @@ void SpotifyManager::handlePlaylistsResult(const QJsonArray &items)
     m_playlists.clear();
     for (const auto &val : items) {
         const QJsonObject p = val.toObject();
+        if (p.isEmpty()) continue;
+
         QVariantMap pl;
         pl[QStringLiteral("id")]          = p.value(QStringLiteral("id")).toString();
         pl[QStringLiteral("name")]        = p.value(QStringLiteral("name")).toString();
         pl[QStringLiteral("uri")]         = p.value(QStringLiteral("uri")).toString();
-        pl[QStringLiteral("track_count")] = p.value(QStringLiteral("tracks")).toObject()
-                                                .value(QStringLiteral("total")).toInt();
+        // Spotify renamed playlist "tracks" to "items" in Feb 2026
+        const QJsonObject contents = p.contains(QStringLiteral("items"))
+            ? p.value(QStringLiteral("items")).toObject()
+            : p.value(QStringLiteral("tracks")).toObject();
+        pl[QStringLiteral("track_count")] = contents.value(QStringLiteral("total")).toInt();
         const QJsonArray images = p.value(QStringLiteral("images")).toArray();
         pl[QStringLiteral("image")] = images.isEmpty()
             ? QString()
@@ -916,7 +921,7 @@ void SpotifyManager::select_spotify_playlist(const QString &playlistId)
     qCDebug(lcSpotify) << "Found playlist name:" << playlistName;
 
     // Fetch tracks for this playlist
-    const QString endpoint = QStringLiteral("/v1/playlists/%1/tracks?limit=100").arg(playlistId);
+    const QString endpoint = QStringLiteral("/v1/playlists/%1/items?limit=100").arg(playlistId);
     apiGet(endpoint,
            [this, playlistId, playlistName](const QJsonDocument &doc) {
                const QJsonArray items = doc.object()
@@ -925,7 +930,10 @@ void SpotifyManager::select_spotify_playlist(const QString &playlistId)
                m_spotifyTracks.clear();
                for (const auto &val : items) {
                    const QJsonObject item = val.toObject();
-                   const QJsonObject track = item.value(QStringLiteral("track")).toObject();
+                   // Spotify renamed the entry key "track" to "item" in Feb 2026
+                   QJsonObject track = item.value(QStringLiteral("item")).toObject();
+                   if (track.isEmpty())
+                       track = item.value(QStringLiteral("track")).toObject();
                    if (track.isEmpty()) continue;
 
                    // Build artist string

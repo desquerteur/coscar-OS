@@ -772,9 +772,10 @@ class SpotifyManager(QObject):
                     'id': p['id'],
                     'name': p['name'],
                     'uri': p['uri'],
-                    'track_count': p['tracks']['total'],
-                    'image': p['images'][0]['url'] if p['images'] else ''
-                } for p in results.get('items', [])]
+                    # Spotify renamed playlist "tracks" to "items" in Feb 2026
+                    'track_count': (p.get('items') or p.get('tracks') or {}).get('total', 0),
+                    'image': p['images'][0]['url'] if p.get('images') else ''
+                } for p in results.get('items', []) if p]
             except Exception as e:
                 logger.error(f"Playlist refresh error: {e}")
                 self.errorOccurred.emit(f"Could not load Spotify playlists: {e}")
@@ -808,11 +809,13 @@ class SpotifyManager(QObject):
         if not self._sp:
             return []
         try:
-            results = self._sp.playlist_tracks(playlist_id, limit=100)
+            results = self._sp.playlist_items(
+                playlist_id, limit=100, additional_types=('track',))
 
             tracks = []
             for item in results.get('items', []):
-                track = item.get('track')
+                # Spotify renamed the entry key "track" to "item" in Feb 2026
+                track = item.get('item') or item.get('track')
                 if track:
                     tracks.append({
                         'id': track['id'],

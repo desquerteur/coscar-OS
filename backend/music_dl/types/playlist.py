@@ -87,10 +87,13 @@ class Playlist(SongList):
 
         songs = []
         for track_no, track in enumerate(tracks):
-            if not isinstance(track, dict) or track.get("track") is None:
+            if not isinstance(track, dict):
                 continue
 
-            track_meta = track["track"]
+            # Spotify renamed the entry key "track" to "item" in Feb 2026
+            track_meta = track.get("item") or track.get("track")
+            if not track_meta:
+                continue
 
             if track_meta.get("is_local") or track_meta.get("type") != "track":
                 logger.warning(
