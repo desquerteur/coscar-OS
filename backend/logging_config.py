@@ -50,6 +50,11 @@ def _get_log_dir():
     return log_dir
 
 
+def get_log_dir():
+    """The directory that holds every log file (peer of the C++ logDir)."""
+    return _get_log_dir()
+
+
 def setup_logging(debug: bool = False, console: bool = True, file: bool = True):
     """
     Initialize the logging system. Call once at application startup.

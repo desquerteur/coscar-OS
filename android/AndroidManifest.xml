@@ -77,5 +77,14 @@
                 android:name="android.app.arguments"
                 android:value="" />
         </activity>
+
+        <!-- Hands the zipped log bundle to the share sheet
+             (Settings > About > Diagnostics; OctaveDiagnosticsBridge.java).
+             Not exported: other apps read a file only through the URI grant. -->
+        <provider
+            android:name="org.octave.app.OctaveLogProvider"
+            android:authorities="org.octave.app.diagnostics"
+            android:exported="false"
+            android:grantUriPermissions="true" />
     </application>
 </manifest>

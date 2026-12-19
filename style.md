@@ -62,3 +62,16 @@ The project is a redesign and continuation of [RobDeGeorge/OCTAVE](https://githu
   action using the existing settings-card and status-color tokens.
 - Keep updates manual and clearly communicate that the car must have internet
   access; do not start downloads automatically while driving.
+
+## Diagnostics surface
+
+- The Diagnostics card lives in Settings > About, below Software Updates
+  (`frontend/settings/DiagnosticsCard.qml`). It uses the same settings-card fill
+  (`hoverColor` at 30 %) and the standard `SettingsButton` row.
+- The log preview is collapsed by default: it is a parked-car recovery tool, not
+  something to glance at while driving.
+- Log text sits on a dark inset (`rgba(0, 0, 0, 0.35)`, half the card radius) in
+  a monospace font (`Consolas, Monaco, monospace`), at least 10 px, wrapping
+  anywhere so long lines never scroll sideways. The view opens at the newest line.
+- Feedback for a button (copied, bundling, error) is one line of primary text
+  under the buttons that clears itself after 4 s.

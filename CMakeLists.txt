@@ -48,6 +48,8 @@ qt_add_executable(octave
     src/managers/clock.cpp
     src/managers/networkmanager.h
     src/managers/networkmanager.cpp
+    src/managers/diagnosticsmanager.h
+    src/managers/diagnosticsmanager.cpp
     src/managers/volumecontroller.h
     src/managers/volumecontroller.cpp
     src/managers/mediamanager.h

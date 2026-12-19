@@ -91,6 +91,7 @@ Key managers (`src/managers/*.{h,cpp}`):
 - `androidautomanager`, `phonemirrormanager` — Android Auto / scrcpy phone mirroring
 - `downloadmanager` — yt-dlp wrapper, compiled out for app-store builds via `OCTAVE_ENABLE_DOWNLOADS` CMake option
 - `clock`, `networkmanager`, `volumecontroller` — self-explanatory
+- `diagnosticsmanager` — Log preview and log sharing for Settings > About > Diagnostics (Android share sheet via `OctaveDiagnosticsBridge.java` + `OctaveLogProvider.java`)
 
 When adding a new manager: add `.h`/`.cpp` to `src/managers/`, list both in `CMakeLists.txt`, instantiate in `main.cpp`, register as a QML context property. **Then immediately do the parallel work on the Python side** — see below.
 
@@ -109,6 +110,7 @@ Key managers:
 - `audio_analyzer.py` — FFT waveform visualization from audio files
 - `android_auto/` — Android Auto via Google Desktop Head Unit (DHU)
 - `phone_mirror/` — Phone screen mirroring via scrcpy
+- `diagnostics_manager.py` — Log preview, copy report, open log folder (no share sheet on desktop)
 
 When adding a new manager: add `foo.py` to `backend/`, import + instantiate it in `main.py`, register as a QML context property with the **same name** the C++ side uses. Mirror every `Q_PROPERTY` / `Q_INVOKABLE` / slot / signal from the C++ header as a PySide6 `Property` / `Slot` / `Signal`. Use `get_app_data_dir()` from `backend/settings_manager.py` for storage paths (matches C++ `SettingsManager::getAppDataDir()`).
 
@@ -190,6 +192,8 @@ Rotating log files in `logs/` subdirectory of the config path:
 - `octave-debug.log` — Debug mode only via `--debug` flag
 - `octave-cpp.log` — Everything from the C++ backend, including QML `console.*` (5 MB, 3 backups; `src/util/logger.cpp`)
 - `octave-crash.log` — Stack traces of native crashes, both backends (`src/util/crashhandler.cpp`, `faulthandler`)
+
+Users read and hand over these files in Settings > About > Diagnostics (`diagnosticsManager`); on Android that is the only way to reach them without `adb`.
 
 ### Build & CI
 

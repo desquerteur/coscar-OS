@@ -437,6 +437,9 @@ Flickable {
                 }
             }
 
+            // ─── Diagnostics: recent log lines, copy / share logs ───
+            DiagnosticsCard {}
+
             Text {
                 id: descriptionText
                 text: "Welcome to coscar-OS, an open-source, cross-platform telematics system for an augmented vehicle experience.

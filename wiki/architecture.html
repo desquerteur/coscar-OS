@@ -185,6 +185,7 @@
             <tr><td>BerryIMUManager</td><td><code>berryimu_manager.py</code></td><td><code>berryIMU</code></td><td>IMU sensor fusion</td></tr>
             <tr><td>GestureManager</td><td><code>gesture_manager.py</code></td><td><code>gestureSensor</code></td><td>Gesture recognition</td></tr>
             <tr><td>NetworkManager</td><td><code>network_manager.py</code></td><td><code>networkManager</code></td><td>WiFi & updates</td></tr>
+            <tr><td>DiagnosticsManager</td><td><code>diagnostics_manager.py</code></td><td><code>diagnosticsManager</code></td><td>Log preview & log sharing</td></tr>
             <tr><td>DownloadManager</td><td><code>download_manager.py</code></td><td><code>downloadManager</code></td><td>Music download</td></tr>
           </tbody>
         </table>
@@ -602,6 +603,12 @@ IS_ANDROID = <span class="fn">hasattr</span>(sys, <span class="str">'getandroida
         <p>
           The debug log is only created when running with <code>--debug</code>. Total max disk
           usage: ~62 MB with debug, ~32 MB without.
+        </p>
+
+        <p>
+          Settings &rsaquo; About &rsaquo; Diagnostics (<code>diagnosticsManager</code>) shows the newest log lines and
+          hands the files over: on Android as a zip through the share sheet (<code>OctaveDiagnosticsBridge.java</code>,
+          <code>OctaveLogProvider.java</code>), on desktop by opening the log folder.
         </p>
 
         <h3>Log Formats</h3>

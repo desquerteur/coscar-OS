@@ -16,6 +16,7 @@ args, _ = parser.parse_known_args()
 
 # Initialize logging FIRST (before other imports that might log)
 from backend.logging_config import (
+    get_log_dir,
     get_logger,
     install_crash_handlers,
     install_qt_message_handler,
@@ -42,6 +43,7 @@ from backend.settings_manager import SettingsManager
 from backend.media_manager import MediaManager
 from backend.audio_analyzer import AudioAnalyzer
 from backend.network_manager import NetworkManager
+from backend.diagnostics_manager import DiagnosticsManager
 from backend.download_manager import DownloadManager
 from backend.volume_utils import VolumeController
 from backend.dashboard_manager import DashboardManager
@@ -186,6 +188,10 @@ engine.rootContext().setContextProperty("gestureSensor", gesture_manager)
 # Network Manager — WiFi status and update checking
 network_manager = NetworkManager()
 engine.rootContext().setContextProperty("networkManager", network_manager)
+
+# Diagnostics — recent log lines and log sharing (Settings > About)
+diagnostics_manager = DiagnosticsManager(get_log_dir())
+engine.rootContext().setContextProperty("diagnosticsManager", diagnostics_manager)
 
 # Download Manager — music search and download via music_dl
 download_manager = DownloadManager()

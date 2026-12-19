@@ -29,6 +29,7 @@
             <li><a href="#gesture">GestureManager</a></li>
             <li><a href="#audio-analyzer">AudioAnalyzer</a></li>
             <li><a href="#perf-monitor">PerfMonitor</a></li>
+            <li><a href="#diagnostics">DiagnosticsManager</a></li>
           </ul>
         </nav>
 
@@ -404,7 +405,38 @@
         </table>
 
         <div class="related-pages">
-          <h3>Related Pages</h3>
+          <!-- DiagnosticsManager -->
+        <h2 id="diagnostics">DiagnosticsManager</h2>
+        <p><span class="file-path">src/managers/diagnosticsmanager.{h,cpp}</span> / <span class="file-path">backend/diagnostics_manager.py</span> &mdash; QML name: <code>diagnosticsManager</code></p>
+        <p>Backs the Diagnostics card in Settings &rsaquo; About: the newest lines of this backend's main log (<code>octave-cpp.log</code> in C++, <code>octave.log</code> in Python) and a way to hand the logs over. No signals; everything is read on demand.</p>
+
+        <h3>Properties (constant)</h3>
+        <table>
+          <thead><tr><th>Property</th><th>Type</th><th>Description</th></tr></thead>
+          <tbody>
+            <tr><td><code>appVersion</code></td><td>str</td><td>Project version from <code>CMakeLists.txt</code></td></tr>
+            <tr><td><code>backendName</code></td><td>str</td><td><code>"C++"</code> or <code>"Python"</code></td></tr>
+            <tr><td><code>logDir</code></td><td>str</td><td>Folder with all log files</td></tr>
+            <tr><td><code>canShareLogs</code></td><td>bool</td><td>True only on Android (system share sheet)</td></tr>
+          </tbody>
+        </table>
+
+        <h3>Slots</h3>
+        <table>
+          <thead><tr><th>Slot</th><th>Parameters</th><th>Returns</th><th>Description</th></tr></thead>
+          <tbody>
+            <tr><td><code>deviceInfo()</code></td><td>-</td><td>str</td><td>Version, backend, Qt, OS, CPU, device model (Android), log folder, time</td></tr>
+            <tr><td><code>recentLogLines(count)</code></td><td>int, default 100 (1&ndash;1000)</td><td>str</td><td>Last lines of the main log, oldest first; continues into <code>.1</code>, <code>.2</code>&hellip; after a rotation</td></tr>
+            <tr><td><code>logFiles()</code></td><td>-</td><td>list of {name, size, modified}</td><td>Every <code>octave*.log*</code> file, newest first</td></tr>
+            <tr><td><code>reportText(count)</code></td><td>int, default 200</td><td>str</td><td>Device info plus the last lines, as a bug report</td></tr>
+            <tr><td><code>copyReport(count)</code></td><td>int, default 200</td><td>bool</td><td>Puts <code>reportText</code> on the clipboard</td></tr>
+            <tr><td><code>openLogFolder()</code></td><td>-</td><td>bool</td><td>Opens the log folder in the file manager (desktop; false on Android)</td></tr>
+            <tr><td><code>shareLogs()</code></td><td>-</td><td>bool</td><td>Android: zips all logs + <code>device-info.txt</code> and opens the share sheet. False on desktop</td></tr>
+            <tr><td><code>emailLogs()</code></td><td>-</td><td>bool</td><td>Like <code>shareLogs()</code>, limited to email apps, subject <code>coscar-OS bug report &mdash; &lt;date&gt;</code></td></tr>
+          </tbody>
+        </table>
+
+        <h3>Related Pages</h3>
           <a href="settings-reference.html" class="related-link">Settings Reference</a>
           <a href="architecture.html" class="related-link">Architecture Overview</a>
           <a href="development.html" class="related-link">Development Guide</a>

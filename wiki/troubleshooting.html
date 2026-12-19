@@ -256,7 +256,7 @@ i2cdetect -y 2
             <tr><td>Windows</td><td><code>%APPDATA%\coscar-OS\logs\</code></td></tr>
             <tr><td>macOS</td><td><code>~/Library/Application Support/coscar-OS/logs/</code></td></tr>
             <tr><td>Linux</td><td><code>~/.config/coscar-OS/logs/</code></td></tr>
-            <tr><td>Android</td><td><code>&lt;cwd&gt;/coscar-OS/logs/</code></td></tr>
+            <tr><td>Android</td><td>App-private storage (<code>files/.config/coscar-OS/logs/</code>), not reachable without root or <code>adb</code> &mdash; use Diagnostics below</td></tr>
           </tbody>
         </table>
 
@@ -278,6 +278,15 @@ i2cdetect -y 2
           <code>octave-crash.log</code>; uncaught Python exceptions go to <code>octave-error.log</code>.
           Resolve a C++ frame such as <code>octave(+0x8ccf2)</code> with
           <code>addr2line -Cfe octave 0x8ccf2</code> and the binary of the version named in the report.
+        </p>
+
+        <h3>Getting the Logs Off the Device</h3>
+        <p>
+          Settings &rsaquo; About &rsaquo; <strong>Diagnostics</strong> shows the last 100 lines of the main log
+          (<em>Show Log</em>) and copies a report with device info and the last 200 lines (<em>Copy Report</em>).
+          On Android, <em>Share Logs</em> and <em>Email Logs</em> zip every log file with a <code>device-info.txt</code>
+          and open the share sheet, so the logs can be mailed from the parked car without a laptop.
+          On desktop, <em>Open Log Folder</em> opens the folder above.
         </p>
 
         <h3>Log Format</h3>

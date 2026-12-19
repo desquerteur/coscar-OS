@@ -22,6 +22,7 @@
 #include "managers/settingsmanager.h"
 #include "managers/clock.h"
 #include "managers/networkmanager.h"
+#include "managers/diagnosticsmanager.h"
 #include "managers/volumecontroller.h"
 
 // Phase 2 managers
@@ -53,7 +54,8 @@
 int main(int argc, char *argv[])
 {
     // First, so that problems while Qt starts up are recorded as well
-    Logger::install(SettingsManager::getAppDataDir() + QStringLiteral("/logs"));
+    const QString logDir = SettingsManager::getAppDataDir() + QStringLiteral("/logs");
+    Logger::install(logDir);
 
     QGuiApplication app(argc, argv);
     app.setOrganizationName("coscar-OS");
@@ -104,6 +106,10 @@ int main(int argc, char *argv[])
     // Network Manager — WiFi status, update checking
     NetworkManager networkManager;
     ctx->setContextProperty("networkManager", &networkManager);
+
+    // Diagnostics — recent log lines and log sharing (Settings > About)
+    DiagnosticsManager diagnosticsManager(logDir);
+    ctx->setContextProperty("diagnosticsManager", &diagnosticsManager);
 
     // Volume Controller — quadratic curve + dispatch to all audio outputs.
     // Other manager pointers (media, spotify, etc.) will be wired in when
