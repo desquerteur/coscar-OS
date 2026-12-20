@@ -203,6 +203,39 @@ DEFAULT_PIDS = [
 ]
 
 
+def printable(data, max_chars=200):
+    """Render raw adapter bytes (or str) for the log.
+
+    CR/LF are escaped, other non-printable bytes become \\xNN, and the
+    result is cut at max_chars with a "...(+N)" tail. Mirrors
+    ELM327Protocol::printable() in C++.
+    """
+    if isinstance(data, str):
+        data = data.encode("latin-1", errors="replace")
+    out = []
+    length = 0
+    i = 0
+    for i, c in enumerate(data):
+        if length >= max_chars:
+            break
+        if c == 0x0D:
+            piece = "\\r"
+        elif c == 0x0A:
+            piece = "\\n"
+        elif c < 0x20 or c > 0x7E:
+            piece = f"\\x{c:02x}"
+        else:
+            piece = chr(c)
+        out.append(piece)
+        length += len(piece)
+    else:
+        i = len(data)
+    text = "".join(out)
+    if i < len(data):
+        text += f"...(+{len(data) - i})"
+    return text
+
+
 def format_pid_request(mode, pid):
     """Format an OBD-II PID request. Returns bytes."""
     return f"{mode:02X}{pid:02X}\r".encode()
@@ -217,6 +250,7 @@ def parse_response(raw):
     line = raw.strip()
     for err in ERROR_RESPONSES:
         if err in line.upper():
+            logger.debug("adapter error response: %s raw: %s", err, printable(raw))
             return None
 
     # Remove any whitespace
@@ -226,9 +260,11 @@ def parse_response(raw):
     try:
         raw_bytes = bytes.fromhex(line)
     except ValueError:
+        logger.warning("response is not hex: %s", printable(raw))
         return None
 
     if len(raw_bytes) < 2:
+        logger.warning("response too short to parse: %s", printable(raw))
         return None
 
     resp_mode = raw_bytes[0]  # e.g., 0x41 for mode 01 response
@@ -245,16 +281,20 @@ def decode_pid(mode, pid, data_bytes):
     """
     key = (mode, pid)
     if key not in PID_TABLE:
+        logger.debug("no decoder for mode %d pid 0x%02X", mode, pid)
         return None
 
     name, signal_name, decoder, expected_bytes = PID_TABLE[key]
     if len(data_bytes) < expected_bytes:
+        logger.warning("%s (0x%02X): got %d data bytes, need %d",
+                       name, pid, len(data_bytes), expected_bytes)
         return None
 
     try:
         value = decoder(data_bytes)
         return (signal_name, value)
     except Exception:
+        logger.exception("decoder for %s threw on %s", name, data_bytes)
         return None
 
 
@@ -302,6 +342,7 @@ def parse_dtc_response(raw):
             code = f"{prefix}{digit2}{digit3:X}{digit4:X}{digit5:X}"
             codes.append(code)
         except (ValueError, IndexError):
+            logger.warning("skipping malformed DTC chunk %s in %s", chunk, printable(raw))
             continue
 
     return codes
@@ -318,6 +359,8 @@ class ResponseBuffer:
         self._buffer += data
         # Safety: if buffer grows huge without a '>' prompt, it's corrupted
         if len(self._buffer) > 4096:
+            logger.warning("no '>' prompt in %d bytes, dropping all but the last 1024",
+                           len(self._buffer))
             self._buffer = self._buffer[-1024:]
 
     def get_response(self):
@@ -329,8 +372,10 @@ class ResponseBuffer:
         if idx == -1:
             return None
 
-        response = self._buffer[:idx].decode("ascii", errors="ignore").strip()
+        raw = self._buffer[:idx]
         self._buffer = self._buffer[idx + 1:]
+        logger.debug("RX %s", printable(raw))
+        response = raw.decode("ascii", errors="ignore").strip()
 
         # Filter out echo and empty lines, return the data line
         lines = [l.strip() for l in response.split("\r") if l.strip()]

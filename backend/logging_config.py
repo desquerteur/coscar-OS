@@ -147,6 +147,16 @@ def setup_logging(debug: bool = False, console: bool = True, file: bool = True):
             debug_handler.setFormatter(file_formatter)
             root_logger.addHandler(debug_handler)
 
+    # python-obd speaks the ELM327 protocol on desktop and logs every
+    # command/response pair at DEBUG on its own "obd" logger. Route it into
+    # our files so --debug yields a protocol transcript (C++: octave.elm327).
+    obd_logger = logging.getLogger('obd')
+    for handler in root_logger.handlers:
+        if handler not in obd_logger.handlers:
+            obd_logger.addHandler(handler)
+    if debug:
+        obd_logger.setLevel(logging.DEBUG)
+
     _initialized = True
     root_logger.info(f"Logging initialized (debug={debug}, log_dir={_get_log_dir()})")
 
@@ -240,6 +250,7 @@ def get_logger(name: str) -> logging.Logger:
     # Map module paths to clean logger names
     name_map = {
         'backend.obd_manager': 'octave.obd',
+        'backend.elm327_protocol': 'octave.elm327',  # same name as the C++ category
         'backend.media_manager': 'octave.media',
         'backend.spotify_manager': 'octave.spotify',
         'backend.settings_manager': 'octave.settings',

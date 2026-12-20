@@ -3,6 +3,7 @@
 
 #include <QByteArray>
 #include <QList>
+#include <QLoggingCategory>
 #include <QPair>
 #include <QSet>
 #include <QString>
@@ -19,6 +20,11 @@
 // Handles command formatting, response parsing, and PID decoding.
 // Port of backend/elm327_protocol.py
 // ---------------------------------------------------------------------------
+
+// Protocol transcript: TX/RX pairs at debug, timeouts at warning, parse
+// failures at warning. Category "octave.elm327"; the I/O layer
+// (OBDManager / OBDConnectionWorker) logs through it as well.
+Q_DECLARE_LOGGING_CATEGORY(lcElm327)
 
 // Standard OBD-II SPP UUID for Bluetooth RFCOMM
 static constexpr const char *SPP_UUID = "00001101-0000-1000-8000-00805f9b34fb";
@@ -102,6 +108,10 @@ public:
 
     // Get all parameter names from the PID table
     static QStringList allParameterNames();
+
+    // Render raw adapter bytes for the log: \r and \n escaped, other
+    // non-printable bytes as \xNN, truncated to maxChars with a "...(+N)" tail.
+    static QString printable(const QByteArray &bytes, int maxChars = 200);
 
 private:
     ELM327Protocol() = delete; // Static-only class

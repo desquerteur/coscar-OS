@@ -14,7 +14,7 @@ This is not a feature ask. This is so that real-world failures stop being unreco
 | Area | Status | Notes |
 |---|---|---|
 | Python rotating logs (`backend/logging_config.py`) | ✓ working | 5 MB × 4 main, 2 MB × 6 error, 10 MB × 3 debug. Used by 9 of 10 backend managers. |
-| Python `elm327_protocol.py` | ✗ **0 logger calls** | Exception handlers at lines 226, 254, 294 swallow errors silently. The layer where mysterious OBD drops actually happen is dark. |
+| Python `elm327_protocol.py` | ✓ fixed in Chunk 3 (was: 0 logger calls) | Exception handlers at lines 226, 254, 294 swallow errors silently. The layer where mysterious OBD drops actually happen is dark. |
 | C++ logging categories | ⚠ declared but unused | 16 managers declare `Q_LOGGING_CATEGORY` then never call `qCDebug()` on it (`audioanalyzer.cpp`, `networkmanager.cpp`, `spotifymanager.cpp`, etc.). |
 | Android log retrieval | ✗ broken | Logs land in `/data/data/.../files/...` private app storage. No in-app viewer, no "Share Logs" button, no `FileProvider`. Recovery requires laptop + `adb pull`. |
 | Java `OctaveOBDBridge.java` BLE state | ⚠ logcat-only | Lines 256–258 / 262–282 use `Log.i(TAG, ...)` — never reach coscar-OS's own log files. |
@@ -34,18 +34,13 @@ Settings > About > Diagnostics (`frontend/settings/DiagnosticsCard.qml`) shows t
 
 Checked: Python unit + QML load tests (`tests/test_diagnostics.py`), the C++ manager in a small Linux test program (Qt 6.4), the Java files with `javac` against `android.jar`. **Not yet run on a device:** the share sheet, the provider grant and the zip need an APK build on a phone — do that first when the next APK is built, and check that Gmail attaches the zip.
 
-### Chunk 3 — Instrument `elm327_protocol` on both sides
+### Chunk 3 — done (2026-12-20)
 
-**Goal:** every ELM327 command sent, response received, parse failure, and timeout is logged with enough context to reconstruct a failed OBD session.
+Logging category `octave.elm327` in both backends (C++ `lcElm327` declared in `elm327protocol.h`; Python `get_logger('backend.elm327_protocol')` maps to the same name). Logged: every complete adapter response (`RX`, debug), adapter error tokens such as `NO DATA` (debug), non-hex / too-short responses, too few data bytes for a PID, malformed DTC chunks and buffer overflow without `>` (warning), a throwing decoder (error, with traceback in Python). Raw bytes go through `printable()` in both backends: `\r`/`\n` escaped, other bytes as `\xNN`, cut at 200 chars with `...(+N)`. The I/O layer in `obdmanager.cpp` logs `TX` for serial and BLE writes, the response with its latency, serial timeouts and Android init-step / poll timeouts. Desktop Python talks ELM327 through python-obd, so `setup_logging()` now routes the `obd` logger into our files (DEBUG with `--debug`) — that is the desktop transcript. No parsing logic changed.
 
-**Touch:**
-- `backend/elm327_protocol.py` — add `logger = get_logger(__name__)`, log at DEBUG for command/response pairs, WARNING for timeouts, ERROR for parse failures. Replace the silent `except` at lines 226, 254, 294 with `logger.exception(...)`.
-- `src/managers/elm327protocol.cpp` — mirror with `qCDebug(elm327Cat) << ...`.
-- Make sure command logging includes the AT command string and the raw bytes received (truncated to 200 chars).
+Found while doing it: C++ `parseResponse()` accepts non-hex input because `QByteArray::fromHex()` skips invalid characters, while Python returns `None`. Now logged as a warning; behaviour left as is — a parity fix is its own change.
 
-**Done when:** running an OBD session with `--debug` produces a readable transcript of every protocol exchange in the debug log.
-
-**Effort:** ~2 hours. Pure instrumentation, no logic changes.
+Checked: `tests/test_elm327_protocol.py` (16 tests: printable, every log path, python-obd routing, C++ markers) and the C++ class in a small Linux test program with `QT_LOGGING_RULES=octave.elm327.debug=true`. `obdmanager.cpp` itself was not compiled (needs the full build); **first real check: one OBD session with `--debug` in the car.**
 
 ### Chunk 4 — Android log retrieval (in-app)
 
@@ -89,7 +84,7 @@ Checked: Python unit + QML load tests (`tests/test_diagnostics.py`), the C++ man
 ## Order of operations
 
 1. ~~**Chunk 4** (Android share)~~ — done 2026-12-19; still to verify on a phone (see above).
-2. **Chunk 3** (ELM327 instrumentation) — next. Small, isolated, can be done any time.
+2. ~~**Chunk 3** (ELM327 instrumentation)~~ — done 2026-12-20; still to check in a real OBD session.
 3. **Chunk 5** (Java BLE forwarding).
 4. **Chunk 6** (watchdog) — last, optional.
 

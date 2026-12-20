@@ -1727,6 +1727,7 @@ QString OBDConnectionWorker::sendCommand(const QByteArray &cmd, int timeoutMs)
         return QString();
 
     m_responseBuffer.clear();
+    qCDebug(lcElm327).noquote() << "TX" << ELM327Protocol::printable(cmd);
     m_serial->write(cmd);
     m_serial->flush();
 
@@ -1738,13 +1739,18 @@ QString OBDConnectionWorker::sendCommand(const QByteArray &cmd, int timeoutMs)
         if (m_serial->waitForReadyRead(100)) {
             m_responseBuffer.feed(m_serial->readAll());
             auto resp = m_responseBuffer.getResponse();
-            if (resp.has_value())
+            if (resp.has_value()) {
+                qCDebug(lcElm327).noquote() << "<-" << resp.value() << "after" << timer.elapsed() << "ms";
                 return resp.value();
+            }
         }
     }
 
     // Timeout -- return whatever we have
     auto resp = m_responseBuffer.getResponse();
+    qCWarning(lcElm327).noquote() << "timeout after" << timeoutMs << "ms waiting for"
+                        << ELM327Protocol::printable(cmd)
+                        << "- got" << (resp.has_value() ? resp.value() : QStringLiteral("<nothing>"));
     return resp.value_or(QString());
 }
 
@@ -2391,6 +2397,7 @@ void OBDManager::writeAndroidBytes(const QByteArray &data)
                  << m_bleLastJavaState << "), dropping" << data;
         return;
     }
+    qCDebug(lcElm327).noquote() << "TX (BLE)" << ELM327Protocol::printable(data);
     // BLE default ATT MTU is 23 bytes (20 byte payload). Chunk to be safe.
     constexpr int CHUNK = 20;
     QJniEnvironment env;
@@ -2428,6 +2435,12 @@ void OBDManager::sendNextAndroidInitCommand()
 void OBDManager::onAndroidInitStep()
 {
     // Init-step timeout: send the next command regardless of response.
+    const auto &cmds = ELM327Protocol::initCommands();
+    if (m_androidInitStep > 0 && m_androidInitStep <= cmds.size()) {
+        const InitCommand &prev = cmds[m_androidInitStep - 1];
+        qCWarning(lcElm327).noquote() << "init step timeout after" << prev.timeoutMs << "ms for"
+                            << ELM327Protocol::printable(prev.command) << "- continuing";
+    }
     sendNextAndroidInitCommand();
 }
 
@@ -2530,7 +2543,9 @@ void OBDManager::onAndroidPollWatchdog()
     if (!m_androidPolling || !m_connected)
         return;
     ++m_androidStaleCount;
+    qCDebug(lcElm327).noquote() << "poll timeout (500 ms), stale count" << m_androidStaleCount;
     if (m_androidStaleCount >= 10) {
+        qCWarning(lcElm327).noquote() << "no PID response for 5 s, flushing BLE response buffer";
         qDebug() << "[OBD] Android: data stale 5s, flushing buffer";
         m_btResponseBuffer.clear();
         m_androidStaleCount = 0;

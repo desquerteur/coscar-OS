@@ -4,6 +4,9 @@
 #include <QRegularExpression>
 
 #include <cmath>
+#include <exception>
+
+Q_LOGGING_CATEGORY(lcElm327, "octave.elm327")
 
 // ===========================================================================
 // Decoder functions
@@ -244,17 +247,28 @@ std::optional<ParsedResponse> ELM327Protocol::parseResponse(const QString &raw)
     const QString upper = line.toUpper();
 
     for (const QString &err : errorResponses()) {
-        if (upper.contains(err))
+        if (upper.contains(err)) {
+            qCDebug(lcElm327).noquote() << "adapter error response:" << err
+                              << "raw:" << printable(raw.toLatin1());
             return std::nullopt;
+        }
     }
 
     // Remove whitespace
     line.remove(QLatin1Char(' '));
 
+    // QByteArray::fromHex() skips invalid characters silently, so flag
+    // non-hex input here. Behaviour is unchanged (Python returns None for it).
+    static const QRegularExpression hexOnly(QStringLiteral("^[0-9A-Fa-f]*$"));
+    if (!hexOnly.match(line).hasMatch())
+        qCWarning(lcElm327).noquote() << "response is not hex:" << printable(raw.toLatin1());
+
     // Response format: 41 0C 1A F8 (mode+0x40, pid, data...)
     QByteArray hexBytes = QByteArray::fromHex(line.toLatin1());
-    if (hexBytes.size() < 2)
+    if (hexBytes.size() < 2) {
+        qCWarning(lcElm327).noquote() << "response too short to parse:" << printable(raw.toLatin1());
         return std::nullopt;
+    }
 
     int respMode = static_cast<uint8_t>(hexBytes[0]);
     int pid      = static_cast<uint8_t>(hexBytes[1]);
@@ -272,17 +286,33 @@ std::optional<DecodedPid> ELM327Protocol::decodePid(int mode, int pid,
 {
     const auto &table = pidTable();
     auto it = table.constFind({mode, pid});
-    if (it == table.constEnd())
+    if (it == table.constEnd()) {
+        qCDebug(lcElm327).noquote()
+            << QStringLiteral("no decoder for mode %1 pid 0x%2")
+                   .arg(mode)
+                   .arg(QStringLiteral("%1").arg(pid, 2, 16, QLatin1Char('0')).toUpper());
         return std::nullopt;
+    }
 
     const PidEntry &entry = it.value();
-    if (dataBytes.size() < entry.expectedBytes)
+    if (dataBytes.size() < entry.expectedBytes) {
+        qCWarning(lcElm327).noquote()
+            << QStringLiteral("%1 (0x%2): got %3 data bytes, need %4")
+                   .arg(entry.name,
+                        QStringLiteral("%1").arg(pid, 2, 16, QLatin1Char('0')).toUpper())
+                   .arg(dataBytes.size())
+                   .arg(entry.expectedBytes);
         return std::nullopt;
+    }
 
     try {
         double value = entry.decoder(dataBytes);
         return DecodedPid{entry.signalName, value};
+    } catch (const std::exception &e) {
+        qCCritical(lcElm327).noquote() << "decoder for" << entry.name << "threw:" << e.what();
+        return std::nullopt;
     } catch (...) {
+        qCCritical(lcElm327).noquote() << "decoder for" << entry.name << "threw an unknown exception";
         return std::nullopt;
     }
 }
@@ -335,8 +365,11 @@ QStringList ELM327Protocol::parseDtcResponse(const QString &raw)
         bool ok1, ok2;
         int byte1 = chunk.mid(0, 2).toInt(&ok1, 16);
         int byte2 = chunk.mid(2, 2).toInt(&ok2, 16);
-        if (!ok1 || !ok2)
+        if (!ok1 || !ok2) {
+            qCWarning(lcElm327).noquote() << "skipping malformed DTC chunk" << chunk
+                                << "in" << printable(raw.toLatin1());
             continue;
+        }
 
         QChar prefix = dtcPrefix((byte1 >> 6) & 0x03);
         int digit2 = (byte1 >> 4) & 0x03;
@@ -388,6 +421,27 @@ QStringList ELM327Protocol::allParameterNames()
     return names;
 }
 
+QString ELM327Protocol::printable(const QByteArray &bytes, int maxChars)
+{
+    QString out;
+    out.reserve(qMin<qsizetype>(bytes.size(), maxChars) + 8);
+    qsizetype i = 0;
+    for (; i < bytes.size() && out.size() < maxChars; ++i) {
+        const auto c = static_cast<uint8_t>(bytes[i]);
+        if (c == '\r')
+            out += QStringLiteral("\\r");
+        else if (c == '\n')
+            out += QStringLiteral("\\n");
+        else if (c < 0x20 || c > 0x7E)
+            out += QStringLiteral("\\x%1").arg(c, 2, 16, QLatin1Char('0'));
+        else
+            out += QLatin1Char(static_cast<char>(c));
+    }
+    if (i < bytes.size())
+        out += QStringLiteral("...(+%1)").arg(bytes.size() - i);
+    return out;
+}
+
 // ===========================================================================
 // ResponseBuffer
 // ===========================================================================
@@ -396,8 +450,11 @@ void ResponseBuffer::feed(const QByteArray &data)
 {
     m_buffer.append(data);
     // Safety: if buffer grows huge without a '>' prompt, trim
-    if (m_buffer.size() > 4096)
+    if (m_buffer.size() > 4096) {
+        qCWarning(lcElm327).noquote() << "no '>' prompt in" << m_buffer.size()
+                            << "bytes, dropping all but the last 1024";
         m_buffer = m_buffer.right(1024);
+    }
 }
 
 std::optional<QString> ResponseBuffer::getResponse()
@@ -408,6 +465,7 @@ std::optional<QString> ResponseBuffer::getResponse()
 
     QByteArray raw = m_buffer.left(idx);
     m_buffer = m_buffer.mid(idx + 1);
+    qCDebug(lcElm327).noquote() << "RX" << ELM327Protocol::printable(raw);
 
     QString response = QString::fromLatin1(raw).trimmed();
 
