@@ -198,6 +198,7 @@ public class OctaveOBDBridge {
             }
             if (currentGatt == null) {
                 setError("connectGatt returned no connection");
+                currentState = STATE_ERROR;
                 return false;
             }
             return true;
@@ -289,7 +290,10 @@ public class OctaveOBDBridge {
                 setEvent("GATT connected (status=" + status + ")");
                 currentState = STATE_DISCOVERING;
                 try {
-                    if (!gatt.discoverServices()) setError("discoverServices rejected");
+                    if (!gatt.discoverServices()) {
+                        setError("discoverServices rejected");
+                        currentState = STATE_ERROR;
+                    }
                 } catch (SecurityException e) {
                     setError("discoverServices: SecurityException");
                     currentState = STATE_ERROR;
