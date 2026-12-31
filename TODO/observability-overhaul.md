@@ -60,14 +60,18 @@ Checked: `tests/test_elm327_protocol.py` (16 tests: printable, every log path, p
 
 **Goal:** `OctaveOBDBridge.java` BLE state transitions show up in `octave-cpp.log`, not just logcat.
 
-**Touch:**
-- `android/src/org/octave/app/OctaveOBDBridge.java` — JNI callback `nativeOnBLEEvent(String level, String message)` that crosses into the C++ logger.
-- C++ side registers the JNI method, forwards into the same logger Chunk 1 wired up.
-- Replace `Log.i(TAG, ...)` calls at the connection/disconnection/error sites (lines ~256–282) to also call the JNI method.
+**Implemented, Android verification pending.** `OBDManager` registers the static JNI callback
+`nativeOnBLEEvent(boolean warning, String message)` before starting BLE. It writes directly
+to the existing Qt handler under `obd.ble`, independently of the 50 ms state poll.
+Logcat and the polled UI fields still work without the hook. Messages contain fixed
+descriptions, built-in profile labels and numeric codes, not adapter addresses,
+discovered UUIDs, platform exception text or BLE payloads.
 
-**Done when:** an Android BLE disconnect produces a log line in coscar-OS's own log file, retrievable via Chunk 4's share button.
-
-**Effort:** ~3 hours.
+**Device check for the next Android build:** connect an adapter, disconnect locally,
+then reconnect and interrupt the link. Share diagnostics and inspect `octave-cpp.log`
+in the archive. Expect `obd.ble` entries for the attempt, profile readiness, local
+disconnect request and GATT disconnect with status (INFO for 0, WARNING otherwise).
+Check that the adapter address is absent and that the OBD page still updates.
 
 ### Chunk 6 — UI watchdog (optional, lowest priority)
 
@@ -85,7 +89,7 @@ Checked: `tests/test_elm327_protocol.py` (16 tests: printable, every log path, p
 
 1. ~~**Chunk 4** (Android share)~~ — done 2026-12-19; still to verify on a phone (see above).
 2. ~~**Chunk 3** (ELM327 instrumentation)~~ — done 2026-12-20; still to check in a real OBD session.
-3. **Chunk 5** (Java BLE forwarding).
+3. **Chunk 5** (Java BLE forwarding) — verify on Android as described above.
 4. **Chunk 6** (watchdog) — last, optional.
 
 ## Prerequisites and blockers

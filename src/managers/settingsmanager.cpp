@@ -1253,7 +1253,7 @@ void SettingsManager::save_text_scroll_speed(int speed)
 // --- OBD ---
 void SettingsManager::save_obd_bluetooth_port(const QString &port)
 {
-    qCDebug(lcSettings) << "Saving OBD Bluetooth port:" << port;
+    qCDebug(lcSettings) << "Saving OBD Bluetooth port";
     m_obdBluetoothPort = port;
     updateSetting(QStringLiteral("obdBluetoothPort"), port);
     emit obdBluetoothPortChanged(port);

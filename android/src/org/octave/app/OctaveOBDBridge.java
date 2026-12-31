@@ -144,7 +144,7 @@ public class OctaveOBDBridge {
                         ((Activity) ctx).requestPermissions(
                             missing.toArray(new String[0]), 7301);
                     } catch (Throwable t) {
-                        setError("requestPermissions failed: " + t.getMessage());
+                        setError("requestPermissions failed");
                     }
                 } else {
                     setError("Bluetooth permission missing and no Activity to request from");
@@ -169,7 +169,7 @@ public class OctaveOBDBridge {
             return false;
         }
         if (macAddress == null || !BluetoothAdapter.checkBluetoothAddress(macAddress)) {
-            setError("connect: invalid MAC address: " + macAddress);
+            setError("connect: invalid MAC address");
             return false;
         }
 
@@ -180,12 +180,12 @@ public class OctaveOBDBridge {
         try {
             device = adapter.getRemoteDevice(macAddress);
         } catch (IllegalArgumentException e) {
-            setError("connect: getRemoteDevice failed: " + e.getMessage());
+            setError("connect: getRemoteDevice failed");
             return false;
         }
 
         currentState = STATE_CONNECTING;
-        setEvent("connectGatt(" + macAddress + ")");
+        setEvent("connectGatt requested");
         try {
             // autoConnect=false → direct connect attempt with ~30s timeout.
             // TRANSPORT_LE forces BLE (some dual-mode adapters expose Classic SPP
@@ -196,10 +196,14 @@ public class OctaveOBDBridge {
             } else {
                 currentGatt = device.connectGatt(ctx, false, gattCallback);
             }
-            return currentGatt != null;
+            if (currentGatt == null) {
+                setError("connectGatt returned no connection");
+                return false;
+            }
+            return true;
         } catch (SecurityException e) {
             // BLUETOOTH_CONNECT runtime permission missing or revoked.
-            setError("connectGatt: SecurityException: " + e.getMessage());
+            setError("connectGatt: SecurityException");
             currentState = STATE_ERROR;
             return false;
         }
@@ -208,9 +212,12 @@ public class OctaveOBDBridge {
     public static synchronized void disconnect() {
         if (currentGatt != null) {
             try {
+                setEvent("GATT disconnect requested");
                 currentGatt.disconnect();
                 currentGatt.close();
-            } catch (SecurityException ignored) { /* ok */ }
+            } catch (SecurityException ignored) {
+                setError("disconnect: SecurityException");
+            }
             currentGatt = null;
         }
         notifyChar = null;
@@ -241,20 +248,38 @@ public class OctaveOBDBridge {
             } else {
                 writeChar.setWriteType(BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT);
             }
-            return currentGatt.writeCharacteristic(writeChar);
+            boolean sent = currentGatt.writeCharacteristic(writeChar);
+            if (!sent) setError("writeCharacteristic rejected");
+            return sent;
         } catch (SecurityException e) {
-            setError("write: SecurityException: " + e.getMessage());
+            setError("write: SecurityException");
             return false;
         }
     }
 
-    private static void setError(String msg) {
-        Log.w(TAG, "ERROR: " + msg);
-        lastError = msg;
+    // Both sinks and the polled UI fields receive only fixed descriptions,
+    // built-in profile labels and numeric state/status codes. Never include
+    // addresses, service lists, payloads or platform exception messages.
+    private static native void nativeOnBLEEvent(boolean warning, String message);
+
+    private static void report(boolean warning, String message) {
+        if (warning) Log.w(TAG, "ERROR: " + message);
+        else Log.i(TAG, message);
+        try {
+            nativeOnBLEEvent(warning, message);
+        } catch (UnsatisfiedLinkError ignored) {
+            // Logging must not interrupt GATT if the Qt hook is unavailable.
+        }
     }
+
+    private static void setError(String msg) {
+        lastError = msg;
+        report(true, msg);
+    }
+
     private static void setEvent(String msg) {
-        Log.i(TAG, msg);
         lastEvent = msg;
+        report(false, msg);
     }
 
     private static final BluetoothGattCallback gattCallback = new BluetoothGattCallback() {
@@ -264,13 +289,15 @@ public class OctaveOBDBridge {
                 setEvent("GATT connected (status=" + status + ")");
                 currentState = STATE_DISCOVERING;
                 try {
-                    gatt.discoverServices();
+                    if (!gatt.discoverServices()) setError("discoverServices rejected");
                 } catch (SecurityException e) {
-                    setError("discoverServices: SecurityException: " + e.getMessage());
+                    setError("discoverServices: SecurityException");
                     currentState = STATE_ERROR;
                 }
             } else if (newState == BluetoothProfile.STATE_DISCONNECTED) {
-                setEvent("GATT disconnected (status=" + status + ")");
+                String event = "GATT disconnected (status=" + status + ")";
+                lastEvent = event;
+                report(status != BluetoothGatt.GATT_SUCCESS, event);
                 currentState = STATE_DISCONNECTED;
                 try { gatt.close(); } catch (SecurityException ignored) {}
                 if (gatt == currentGatt) {
@@ -322,12 +349,7 @@ public class OctaveOBDBridge {
                 }
             }
 
-            // No matching profile found — dump everything for diagnosis.
-            StringBuilder sb = new StringBuilder("No known ELM327 profile. Services: ");
-            for (BluetoothGattService s : gatt.getServices()) {
-                sb.append(s.getUuid().toString()).append(" ");
-            }
-            setError(sb.toString());
+            setError("No compatible ELM327 profile enabled");
             currentState = STATE_ERROR;
         }
 
@@ -353,7 +375,7 @@ public class OctaveOBDBridge {
                     setEvent("[" + profileName + "] CCCD missing — using char-only notify");
                 }
             } catch (SecurityException e) {
-                setError("[" + profileName + "] notify-enable: SecurityException: " + e.getMessage());
+                setError("[" + profileName + "] notify-enable: SecurityException");
                 return false;
             }
             notifyChar = n;

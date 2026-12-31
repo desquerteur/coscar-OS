@@ -14,9 +14,38 @@
 #ifdef Q_OS_ANDROID
 #include <QBluetoothLocalDevice>
 #include <QPermissions>
+#include <QJniEnvironment>
 #include <QJniObject>
+#include <QLoggingCategory>
 #include <QtCore/private/qandroidextras_p.h>
-#include <QCoreApplication>
+
+// GATT callbacks can arrive on Binder threads, even after polling stops.
+// Use the process-wide Qt handler only; never touch a manager or the UI.
+namespace {
+Q_LOGGING_CATEGORY(lcObdBle, "obd.ble")
+
+void JNICALL onBLEEvent(JNIEnv *, jclass, jboolean warning, jstring message)
+{
+    if (!message) return;
+    const QString text = QJniObject(message).toString();
+    if (warning)
+        qCWarning(lcObdBle).noquote() << text;
+    else
+        qCInfo(lcObdBle).noquote() << text;
+}
+
+void registerBleLogging()
+{
+    const JNINativeMethod methods[] = {
+        {"nativeOnBLEEvent", "(ZLjava/lang/String;)V", reinterpret_cast<void *>(onBLEEvent)}
+    };
+    QJniEnvironment env;
+    if (!env.registerNativeMethods("org/octave/app/OctaveOBDBridge", methods, 1)) {
+        env.checkAndClearExceptions();
+        qCWarning(lcObdBle) << "Cannot register Java BLE logging";
+    }
+}
+} // namespace
 #endif
 
 // ===========================================================================
@@ -27,6 +56,9 @@ OBDManager::OBDManager(SettingsManager *settingsManager, QObject *parent)
     : QObject(parent)
     , m_settingsManager(settingsManager)
 {
+#ifdef Q_OS_ANDROID
+    registerBleLogging();
+#endif
     buildSignalDispatch();
 
     // --- Timers ---
@@ -516,13 +548,13 @@ void OBDManager::scanForDevices()
         emit availablePortsChanged(varPorts);
         emit availableAdaptersChanged(buildAdapterList(ports));
 
-        qDebug() << "[OBD] Discovered ports:" << ports;
+        qDebug() << "[OBD] Discovered port count:" << ports.size();
 
         // If we found a port and we're not connected, try to connect
         if (!ports.isEmpty() && !m_connected && !m_isConnecting) {
             QString configured = getConfiguredPort();
             if (ports.contains(configured)) {
-                qDebug() << "[OBD] Configured port" << configured << "available, connecting...";
+                qDebug() << "[OBD] Configured port available, connecting...";
                 m_connectionAttempts = 0;
                 startConnection();
             } else {
@@ -1003,14 +1035,14 @@ void OBDManager::onSettingsPortChanged()
     if (!newPort.isEmpty() && newPort != m_pendingPort) {
         m_pendingPort = newPort;
         m_portChangeTimer.start();
-        qDebug() << "[OBD] Port change scheduled:" << newPort;
+        qDebug() << "[OBD] Port change scheduled";
     }
 }
 
 void OBDManager::onPortChangeDebounce()
 {
     if (!m_pendingPort.isEmpty()) {
-        qDebug() << "[OBD] Port changed to:" << m_pendingPort;
+        qDebug() << "[OBD] Port changed";
         m_connectionAttempts = 0;
         reconnect();
         m_pendingPort.clear();
@@ -1244,8 +1276,7 @@ void OBDManager::connect_to_adapter(const QString &identifier)
         QStringLiteral("^[0-9A-Fa-f]{2}(:[0-9A-Fa-f]{2}){5}$"));
     const bool isMac = macRe.match(trimmed).hasMatch();
 
-    qDebug() << "[OBD] connect_to_adapter:" << trimmed
-             << "(kind:" << kindForIdentifier(trimmed) << ")";
+    qDebug() << "[OBD] connect_to_adapter:" << kindForIdentifier(trimmed);
     emit connectionLogLineAppended(
         QStringLiteral("connect → %1").arg(displayNameForIdentifier(trimmed)));
 
@@ -1596,7 +1627,7 @@ void OBDManager::open_bluetooth_settings()
 void OBDManager::set_target_address(const QString &address)
 {
     // Desktop: configure port name instead of BT address
-    qDebug() << "[OBD] set_target_address:" << address;
+    qDebug() << "[OBD] Setting target address";
     if (m_settingsManager)
         m_settingsManager->save_obd_bluetooth_port(address);
 }
@@ -2217,7 +2248,7 @@ void OBDManager::startAndroidConnection()
             QStringLiteral("Enter your ELM327 MAC in OBD Settings, then tap Connect"));
         emit connectionProgressChanged(0);
         emit devicePresenceChanged(false);
-        qDebug() << "[OBD] Android: no/invalid MAC configured:" << address;
+        qDebug() << "[OBD] Android: no/invalid MAC configured";
         {
             QMutexLocker locker(&m_lock);
             m_isConnecting = false;
@@ -2237,7 +2268,7 @@ void OBDManager::startAndroidConnection()
 
     emit connectionProgressChanged(20);
     emit connectionStatusChanged(QStringLiteral("Connecting BLE..."));
-    logAndroid(QStringLiteral("BLE connect → %1 (via OctaveOBDBridge)").arg(address));
+    logAndroid(QStringLiteral("BLE connect (via OctaveOBDBridge)"));
 
     // Hand off to the Java bridge — bypasses Qt's broken BLE permission gate.
     QJniObject ctx = QNativeInterface::QAndroidApplication::context();
@@ -2339,7 +2370,7 @@ void OBDManager::onAndroidBlePoll()
         break;
     }
     case 3: { // READY (FFE0 + FFE1 + notifications enabled)
-        logAndroid(QStringLiteral("FFE0/FFE1 ready, notifications enabled"));
+        logAndroid(QStringLiteral("BLE profile ready"));
         {
             QMutexLocker locker(&m_lock);
             m_isConnecting = false;
